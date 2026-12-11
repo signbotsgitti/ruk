@@ -149,3 +149,23 @@ test("Regeln: Treffer, Richtung, Verknüpfung mit dem ältesten offenen Monat, k
   const k = planKandidaten({ ...d, zuordnungen: neu }, u("j3", "2030-08-01", -289.50), "K");
   assert.deepEqual(k.filter((x) => !x.belegt).map((x) => x.ref), ["s:rate:2030-08", "s:rate:2030-09"]);
 });
+
+test("Verknüpfen mit „erledigt“: Buchung ersetzt den Planbetrag, Vorschlag nach nächstem Betrag", async () => {
+  const { planVorschlag } = await import("../public/lib/rechnung.js");
+  const start = { ...START, bankAb: "2030-01-01" };
+  const pl = [posten("uhr", "R", 20000, "2030", { status: "erledigt" }), posten("stuhl", "R", 7000, "2030", { status: "erledigt" }),
+    posten("lampe", "R", 9000, "2030", { status: "entfaellt" })];
+  const kauf = u("k1", "2030-03-10", -19950, "Juwelier");
+  const kand = planKandidaten({ start, serien: [], posten: pl, zuordnungen: {} }, kauf, "R");
+  assert.deepEqual(kand.map((k) => k.ref).sort(), ["p:stuhl", "p:uhr"]);       // entfällt nicht, erledigt schon
+  assert.equal(planVorschlag(kand, -1995000, "R"), "p:uhr");
+  assert.equal(planVorschlag(kand, -700000, "R"), "p:stuhl");
+  assert.equal(planVorschlag(kand, -100, "R"), "");                           // nichts in der Nähe
+  assert.equal(planVorschlag([{ ref: "p:prov", betrag: 1, belegt: false }], 999999, "einnahme"), "p:prov");
+  // ohne Verknüpfung zählt „erledigt“ zusätzlich zur Buchung (doppelt) – mit Verknüpfung nur die Buchung
+  const ohne = rechne({ start, heute: "2030-04-01", serien: [], posten: pl, umsaetze: [kauf], zuordnungen: { k1: { teile: [{ ziel: "R", betrag: -19950 }] } } });
+  assert.equal(e(j(ohne, 2030).entR), 19950 + 20000 + 7000);
+  const mit = rechne({ start, heute: "2030-04-01", serien: [], posten: pl, umsaetze: [kauf], zuordnungen: { k1: { teile: [{ ziel: "R", betrag: -19950 }], plan: ["p:uhr"] } } });
+  assert.equal(e(j(mit, 2030).entR), 19950 + 7000);
+  assert.deepEqual(mit.eintraege.filter((x) => x.ziel === "R").map((x) => x.art).sort(), ["bank", "manuell"]);
+});

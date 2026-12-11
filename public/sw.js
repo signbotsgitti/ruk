@@ -1,5 +1,5 @@
 // Service Worker: Die App-Hülle bleibt offline verfügbar. Anfragen an die Datenbank werden nie zwischengespeichert.
-const VERSION = "ruk-v1.0.0";
+const VERSION = "ruk-v1.1.0";
 const BASE = self.registration.scope; // z. B. https://user.github.io/ruk/
 const SHELL = ["", "index.html", "app.js", "ansichten.js", "styles.css", "config.js", "lib/schluessel.js", "lib/hybrid.js",
   "lib/rechnung.js", "lib/daten.js", "manifest.webmanifest", "fonts/instrument-sans-latin-400-normal.woff2",

@@ -59,3 +59,33 @@ test("Import: Format, Prüfung, neue Kennungen", () => {
   const kaputt = importLesen({ format: "ruk-import/1", posten: [{ bez: "", ziel: "R", betrag: 1, datum: "2030" }] });
   assert.deepEqual(kaputt.fehler, ["Posten 1: Bezeichnung fehlt"]);
 });
+
+test("Startwert an Kontostand angleichen", async () => {
+  const { startAusAbgleich, vortag } = await import("../public/lib/daten.js");
+  assert.equal(vortag("2026-01-01"), "2025-12-31");
+  assert.equal(vortag("2026-03-01"), "2026-02-28");
+  const start = { startdatum: "2026-01-01", bankAb: "2026-01-01", bisJahr: 2030, kasse: [{ bez: "a", betrag: 1000 }, { bez: "b", betrag: 500 }], guthaben: { R: 0, K: 0 } };
+  const neu = startAusAbgleich(start, { startDifferenz: -25050 }, 150000);
+  assert.deepEqual(neu.kasse, [{ bez: "Kontostand am 31.12.2025 laut Bank", betrag: 1249.5 }]);
+  assert.equal(neu.bankAb, "2026-01-01");
+  const spaeter = startAusAbgleich({ ...start, bankAb: "2026-12-01" }, { startDifferenz: 100 }, 150000);
+  assert.equal(spaeter.kasse[0].bez, "Startwert, abgeglichen mit dem Kontostand am 30.11.2026");
+  assert.equal(spaeter.kasse[0].betrag, 1501);
+});
+
+test("Sicherung lesen: Kennungen bleiben, Fehler werden gemeldet", () => {
+  const sich = { format: "ruk-sicherung/1", erstellt: "2030-01-01T00:00:00Z", von: "K",
+    start: { startdatum: "2030-01-01", bankAb: "2030-06-01", bisJahr: 2032, kasse: [], guthaben: { R: 0, K: 0 } },
+    serien: [{ id: "abc123", bez: "s", ziel: "K", betrag: 1, von: "2030-01", bis: null, tag: 1, ausnahmen: { "2030-02": "entfaellt" } }],
+    posten: [{ id: "def456", bez: "p", ziel: "R", betrag: 5, datum: "2030", status: "erledigt" }],
+    regeln: [], zuordnungen: { "u1-1": { teile: [{ ziel: "K", betrag: -1 }], plan: ["s:abc123:2030-02"], auto: true, regel: null, id: "u1-1" } },
+    umsaetze: [{ id: "u1-1" }], protokoll: [] };
+  const r = importLesen(sich);
+  assert.equal(r.sicherung, true);
+  assert.equal(r.serien[0].id, "abc123");
+  assert.deepEqual(r.serien[0].ausnahmen, { "2030-02": "entfaellt" });
+  assert.equal(r.posten[0].status, "erledigt");
+  assert.deepEqual(r.zuordnungen["u1-1"], { teile: [{ ziel: "K", betrag: -1 }], plan: ["s:abc123:2030-02"], auto: true, regel: null });
+  assert.ok(importLesen({ ...sich, serien: [{ ...sich.serien[0], id: "Böse" }] }).fehler[0].includes("Kennung fehlt"));
+  assert.ok(importLesen({ ...sich, start: {} }).fehler.length);
+});

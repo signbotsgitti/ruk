@@ -36,6 +36,11 @@ const BUCHUNGEN = [
   u("2026-12-15", "50000.00", "Kunde AG", "Provision 2026"),
   u("2026-12-18", "-1890.00", "Juwelier Muster", "Rechnung 2026-55"),
 ];
+// Zusätzliche erfundene Buchungen aus einer Datei (nur lokal): DEV_BUCHUNGEN=datei.json mit [{tag, betrag, name, zweck}]
+if (process.env.DEV_BUCHUNGEN && existsSync(process.env.DEV_BUCHUNGEN)) {
+  for (const b of JSON.parse(readFileSync(process.env.DEV_BUCHUNGEN, "utf8"))) BUCHUNGEN.push(u(b.tag, b.betrag, b.name, b.zweck));
+  BUCHUNGEN.sort((a, b) => (a.buchungstag < b.buchungstag ? -1 : 1)).forEach((b, i) => { b.lfd = 101 + i; b.id = `dev${b.lfd}-1`; });
+}
 const hubFetch = async (url) => {
   const nach = Number(new URL(url).searchParams.get("nach"));
   const rest = BUCHUNGEN.filter((b) => b.lfd > nach);

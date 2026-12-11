@@ -3,12 +3,12 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 import * as K from "./lib/schluessel.js";
 import { schluesselpaar, importierePrivat, entschluessler } from "./lib/hybrid.js";
-import { rechne, regelnAnwenden, planKandidaten, ZIELE, ZIEL_TEXT, cent, istJahr, istDatum, istMonat } from "./lib/rechnung.js";
+import { rechne, regelnAnwenden, planKandidaten, planVorschlag, ZIELE, ZIEL_TEXT, cent, istJahr, istDatum, istMonat } from "./lib/rechnung.js";
 import { standardStart, pruefeStart, pruefeSerie, pruefePosten, pruefeRegel, pruefeZuordnung, importLesen, neueId, betragAus,
-  eur, eurE, esc, eingabeBetrag, datumText, monatName, heuteBerlin } from "./lib/daten.js";
+  startAusAbgleich, vortag, eur, eurE, esc, eingabeBetrag, datumText, monatName, zeitText, heuteBerlin } from "./lib/daten.js";
 import * as V from "./ansichten.js";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const RPC_TIMEOUT_MS = 25000;
 const NEU_LADEN_NACH_MS = 120000;
 
@@ -345,15 +345,12 @@ function zuordnenHtml(b) {
   let planWahl = "";
   if (ZIELE.includes(b.modus)) {
     const kand = planKandidaten(daten, u, b.modus, u.id);
-    if (b.plan === null) { // Vorschlag: erster freier Posten mit ähnlichem Betrag; bei Einnahmen (Provision) reicht das Jahr
-      const v = kand.find((k) => !k.belegt && (b.modus === "einnahme" || Math.abs(k.betrag - Math.abs(c)) <= Math.max(100, Math.abs(c) * 0.5)));
-      b.plan = v?.ref ?? "";
-    }
+    if (b.plan === null) b.plan = planVorschlag(kand, c, b.modus); // freier Posten mit dem nächsten Betrag; Einnahmen: das Jahr
     planWahl = `<label>Mit Plan-Posten verknüpfen
       <select name="plan" data-feld="plan"><option value="">– keiner –</option>
-      ${kand.map((k) => `<option value="${esc(k.ref)}"${k.ref === b.plan ? " selected" : ""}>${esc(k.bez)} · ${k.nurJahr ? k.datum.slice(0, 4) : monatName(k.monat)} · ${eur(k.betrag)}${k.belegt ? " (schon verknüpft)" : ""}</option>`).join("")}
+      ${kand.map((k) => `<option value="${esc(k.ref)}"${k.ref === b.plan ? " selected" : ""}>${esc(k.bez)} · ${k.nurJahr ? k.datum.slice(0, 4) : monatName(k.monat)} · ${eur(k.betrag)}${k.status === "erledigt" ? " (erledigt)" : ""}${k.belegt ? " (schon verknüpft)" : ""}</option>`).join("")}
       </select></label>
-      <p class="fuss">Verknüpft zählt die Buchung statt des geplanten Betrags. Fehlt noch etwas (z. B. Lohnsteuer im Folgemonat), zählt der Rest bis Ende des nächsten Monats.</p>`;
+      <p class="fuss">Verknüpft zählt die Buchung statt des geplanten Betrags. Fehlt noch etwas (z. B. Lohnsteuer im Folgemonat), zählt der Rest bis Ende des nächsten Monats. Bei einem Posten „erledigt“ ersetzt die Buchung den Betrag ganz.</p>`;
   }
   const name = u.gegenpartei?.name ?? "";
   const einfach = b.modus && b.modus !== "aufteilen";
@@ -575,6 +572,25 @@ async function startSpeichern() {
   } catch (e) { b.fehler = fehlertext(e); renderBlatt(); }
 }
 
+/** Kasse zum Start so setzen, dass Startwerte und Planung vor „Bankdaten ab“ den Kontostand laut Bank treffen. */
+async function startAbgleichen() {
+  const a = S.erg?.abgleich;
+  if (!a) return;
+  const vorher = S.start, alteKasse = S.erg.kasseStart;
+  const p = pruefeStart(startAusAbgleich(S.start, a, alteKasse));
+  if (p.fehler) return meldung(p.fehler.join(" · "), true);
+  const neuCent = cent(p.wert.kasse[0].betrag);
+  const html = `<p>Kasse zum Start: ${eur(alteKasse)} (${vorher.kasse.length} Posten) → <b>${eur(neuCent)}</b> („${esc(p.wert.kasse[0].bez)}“).</p>
+    <p>Damit passen Startwerte und Planung bis zum ${datumText(vortag(S.start.bankAb))} zum Kontostand laut Bank. Die bisherigen Posten stehen danach im Protokoll.</p>
+    ${a.lueckenhaft ? `<p class="warn">Die Bankdaten beginnen erst am ${a.ersteBuchung ? datumText(a.ersteBuchung) : "–"}. Fehlen davor Buchungen, stimmt der neue Startwert nicht.</p>` : ""}`;
+  if (!(await doppelt("Kassen-Startwert angleichen", html))) return;
+  try {
+    await speichern([{ id: "einst:start", wert: p.wert }]);
+    await protokolliere(`Kassen-Startwert an Kontostand angeglichen: ${eur(alteKasse)} → ${eur(neuCent)} (vorher: ${vorher.kasse.map((k) => `${k.bez} ${eurE(k.betrag)}`).join("; ")})`, { alt: vorher });
+    render(); meldung("Kassen-Startwert angeglichen.");
+  } catch (e) { meldung(fehlertext(e), true); }
+}
+
 // ---- Bank-Hub
 function hubHtml(b) {
   return `${blattKopf("Bank-Hub verbinden")}
@@ -681,6 +697,7 @@ async function importieren(datei) {
   try { obj = JSON.parse(await datei.text()); } catch { return meldung("Die Datei ist kein gültiges JSON.", true); }
   const imp = importLesen(obj);
   if (imp.fehler) return frage({ titel: "Import nicht möglich", text: `<ul>${imp.fehler.slice(0, 12).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`, ja: "OK", nein: "Schließen" });
+  if (imp.sicherung) return wiederherstellen(imp, datei.name);
   const schon = S.serien.length + S.posten.length;
   const text = `<p>${imp.serien.length} monatliche Posten, ${imp.posten.length} einmalige Posten, ${imp.regeln.length} Regeln${imp.start ? " und die Startwerte" : ""}.</p>
     ${schon ? `<p class="warn">Es gibt schon ${schon} Plan-Posten. Der Import fügt hinzu (doppelte Posten möglich).</p>` : ""}
@@ -698,6 +715,38 @@ async function importieren(datei) {
     await speichern(liste);
     await protokolliere(`Startdaten importiert (${datei.name}): ${imp.serien.length} monatliche, ${imp.posten.length} einmalige Posten${imp.start ? ", Startwerte: " + startText(imp.start) : ""}`);
     render(); meldung("Importiert.");
+  } catch (e) { meldung(fehlertext(e), true); }
+}
+/** Sicherung einspielen: Startwerte, Planung, Regeln und Zuordnungen werden genau auf den Stand der Sicherung gesetzt. */
+async function wiederherstellen(imp, name) {
+  const zuo = [];
+  let ohneBuchung = 0, unpassend = 0;
+  for (const [id, z] of Object.entries(imp.zuordnungen)) {
+    const u = S.umsaetze.find((x) => x.id === id);
+    if (!u) { ohneBuchung++; continue; }
+    const p = pruefeZuordnung(z, u);
+    if (p.fehler) { unpassend++; continue; }
+    zuo.push({ id: `zuo:${id}`, wert: p.wert });
+  }
+  const neu = [
+    { id: "einst:start", wert: imp.start },
+    ...imp.serien.map(({ id, ...w }) => ({ id: `serie:${id}`, wert: w })),
+    ...imp.posten.map(({ id, ...w }) => ({ id: `posten:${id}`, wert: w })),
+    ...imp.regeln.map(({ id, ...w }) => ({ id: `regel:${id}`, wert: w })),
+    ...zuo,
+  ];
+  const ids = new Set(neu.map((x) => x.id));
+  const weg = [...S.eintraege.keys()].filter((id) => /^(einst|serie|posten|regel|zuo):/.test(id) && !ids.has(id)).map((id) => ({ id, wert: null }));
+  const text = `<p>Sicherung ${imp.erstellt ? `vom ${esc(zeitText(imp.erstellt))}` : ""}${imp.von ? ` (von ${esc(imp.von)})` : ""}:
+    ${imp.serien.length} monatliche und ${imp.posten.length} einmalige Posten, ${imp.regeln.length} Regeln, ${zuo.length} Zuordnungen, Startwerte.</p>
+    <p>Der jetzige Stand dieser Teile wird ersetzt; ${weg.length} Einträge, die es in der Sicherung nicht gibt, werden gelöscht.
+    Bankbuchungen und Protokoll bleiben.</p>
+    ${ohneBuchung || unpassend ? `<p class="warn">${ohneBuchung ? `${ohneBuchung} Zuordnungen ohne passende Bankbuchung` : ""}${ohneBuchung && unpassend ? ", " : ""}${unpassend ? `${unpassend} passen nicht mehr zum Betrag` : ""} – sie werden übersprungen.</p>` : ""}`;
+  if (!(await doppelt("Sicherung wiederherstellen", text))) return;
+  try {
+    await speichern([...neu, ...weg]);
+    await protokolliere(`Sicherung wiederhergestellt (${name}${imp.erstellt ? `, Stand ${zeitText(imp.erstellt)}` : ""}): ${imp.serien.length} monatliche, ${imp.posten.length} einmalige Posten, ${zuo.length} Zuordnungen, ${weg.length} Einträge entfernt`);
+    render(); meldung("Sicherung wiederhergestellt.");
   } catch (e) { meldung(fehlertext(e), true); }
 }
 function sicherungHerunterladen() {
@@ -784,6 +833,7 @@ document.addEventListener("click", async (ev) => {
     case "plan-status": return planStatus(el.dataset.ref, el.dataset.status);
     case "offen-zeigen": S.tab = "jahre"; S.offeneJahre = new Set(S.erg.offen.map((o) => o.jahr)); return render();
     case "start-bearbeiten": return startOeffnen();
+    case "start-abgleichen": return startAbgleichen();
     case "hub-bearbeiten": return blattOeffnen({ art: "hub", code: "", endung: S.konfig.konto_endung, fehler: null });
     case "regel-neu": return regelOeffnen(null);
     case "regel-bearbeiten": return regelOeffnen(el.dataset.id);

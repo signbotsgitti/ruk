@@ -30,7 +30,18 @@ entnehmen über das Jahr (Gehalt, Käufe, Raten). Die App ordnet die Kontoumsät
 - „erledigt“ zählt den Planbetrag ohne Bankbuchung; „entfällt“ zählt gar nicht.
 - Einmalige Posten mit „nur Jahr bekannt“: erledigt = Jahresanfang, geplant = spätestens Jahresende.
 
+- Buchungen lassen sich auch mit Posten verknüpfen, die auf „erledigt“ stehen (z. B. aus der Excel übernommene Käufe):
+  Die Buchung ersetzt dann den Planbetrag. Die App schlägt den freien Posten mit dem nächsten Betrag vor.
+
 Die Markierung „mindert Gewinn“ je Posten ergibt eine grobe Gewinnschätzung je Jahr. Kein Steuerrat.
+
+**Kasse gegen Kontostand:** Die Übersicht vergleicht die Kasse laut App mit dem Kontostand laut Bank und zerlegt eine
+Differenz (Startwerte gegen Konto am Vortag von „Bankdaten ab“, offene Buchungen, „zählt nicht“, „erledigt“ ohne
+Buchung). Ein Knopf gleicht den Kassen-Startwert an den Kontostand an (doppelte Nachfrage, Protokoll).
+
+**Sicherung:** „Sicherung herunterladen“ speichert Startwerte, Planung, Regeln und Zuordnungen als lesbares JSON
+(`ruk-sicherung/1`). Dieselbe Datei unter „Importieren oder wiederherstellen“ setzt genau diese Teile auf den Stand der
+Sicherung zurück; Bankbuchungen und Protokoll bleiben. Startdaten (`ruk-import/1`) werden dagegen hinzugefügt.
 
 ## Sicherheit
 

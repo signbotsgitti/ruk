@@ -110,12 +110,29 @@ export function pruefeZuordnung(z, umsatz) {
     auto: !!z.auto, regel: z.regel || null } };
 }
 
+/** Tag vor einem Datum ("YYYY-MM-DD"). */
+export function vortag(d) {
+  const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() - 1);
+  return t.toISOString().slice(0, 10);
+}
+
+/**
+ * Startwerte so angleichen, dass Kasse zum Start + Planung vor „Bankdaten ab“ genau den Kontostand der Bank am Vortag
+ * ergeben. Die Kasse wird dabei ein einziger Posten. kasseStart und abgleich.startDifferenz in Cent (aus rechne()).
+ */
+export function startAusAbgleich(start, abgleich, kasseStart) {
+  const tag = datumText(vortag(start.bankAb));
+  const bez = start.startdatum === start.bankAb ? `Kontostand am ${tag} laut Bank` : `Startwert, abgeglichen mit dem Kontostand am ${tag}`;
+  return { ...start, kasse: [{ bez, betrag: Math.round(kasseStart + abgleich.startDifferenz) / 100 }] };
+}
+
 /**
  * Importdatei (Format ruk-import/1) lesen. Liefert { start, serien, posten, regeln } mit neuen Kennungen
  * oder { fehler: [...] }.
  */
 export function importLesen(obj) {
-  if (!obj || obj.format !== "ruk-import/1") return { fehler: ["Unbekanntes Dateiformat (erwartet ruk-import/1)"] };
+  if (obj?.format === "ruk-sicherung/1") return sicherungLesen(obj);
+  if (!obj || obj.format !== "ruk-import/1") return { fehler: ["Unbekanntes Dateiformat (erwartet ruk-import/1 oder ruk-sicherung/1)"] };
   const f = [];
   let start = null;
   if (obj.start) {
@@ -132,6 +149,34 @@ export function importLesen(obj) {
   const regeln = liste(obj.regeln, pruefeRegel, "Regel");
   if (f.length) return { fehler: f };
   return { start, serien, posten, regeln };
+}
+
+/**
+ * Sicherung (Format ruk-sicherung/1, aus „Sicherung herunterladen“) lesen. Anders als beim Import bleiben die Kennungen
+ * erhalten, damit Verknüpfungen zwischen Buchungen und Plan-Posten stimmen. Zuordnungen werden roh übernommen; die App
+ * prüft sie gegen die Bankumsätze. Liefert { sicherung: true, erstellt, von, start, serien, posten, regeln, zuordnungen }.
+ */
+export function sicherungLesen(obj) {
+  const f = [];
+  const s = pruefeStart(obj.start);
+  if (s.fehler) f.push(...s.fehler.map((x) => "Startwerte: " + x));
+  const kennung = (id) => typeof id === "string" && /^[a-z0-9]{1,40}$/.test(id);
+  const liste = (arr, pruefe, name) => (Array.isArray(arr) ? arr : []).map((x, i) => {
+    if (!kennung(x?.id)) { f.push(`${name} ${i + 1}: Kennung fehlt`); return null; }
+    const r = pruefe(x);
+    if (r.fehler) { f.push(...r.fehler.map((e) => `${name} ${i + 1}: ${e}`)); return null; }
+    return { id: x.id, ...r.wert };
+  }).filter(Boolean);
+  const serien = liste(obj.serien, pruefeSerie, "Serie");
+  const posten = liste(obj.posten, pruefePosten, "Posten");
+  const regeln = liste(obj.regeln, pruefeRegel, "Regel");
+  const zuordnungen = {};
+  for (const [id, z] of Object.entries(obj.zuordnungen ?? {})) {
+    if (!/^[A-Za-z0-9_.:-]{1,190}$/.test(id) || !Array.isArray(z?.teile)) { f.push(`Zuordnung ${id.slice(0, 20)}: ungültig`); continue; }
+    zuordnungen[id] = { teile: z.teile, plan: Array.isArray(z.plan) ? z.plan : [], auto: !!z.auto, regel: z.regel || null };
+  }
+  if (f.length) return { fehler: f };
+  return { sicherung: true, erstellt: obj.erstellt ?? null, von: obj.von ?? null, start: s.wert, serien, posten, regeln, zuordnungen };
 }
 
 // ---------------------------------------------------------------- Anzeige

@@ -264,9 +264,11 @@ export function regelPasst(regel, u) {
 }
 
 /**
- * Offene Plan-Posten, mit denen ein Umsatz verknüpft werden kann: gleiches Ziel, nicht entfallen/erledigt,
- * ab Stichtag, Monat der Buchung ±1 (bei „nur Jahr“: gleiches Jahr). Sortiert nach Nähe (zuerst der älteste offene
- * aus Vormonat/Monat, damit verspätete Abbuchungen den richtigen Monat treffen), dann nach Betrag.
+ * Plan-Posten, mit denen ein Umsatz verknüpft werden kann: gleiches Ziel, nicht entfallen, ab Stichtag, Monat der
+ * Buchung ±1 (bei „nur Jahr“: gleiches Jahr). Auch „erledigt“ ist möglich: Dann ersetzt die Buchung den Planbetrag
+ * (z. B. ein Kauf, der aus der Excel als erledigt übernommen wurde und jetzt im Konto auftaucht).
+ * Sortiert nach Nähe (zuerst der älteste offene aus Vormonat/Monat, damit verspätete Abbuchungen den richtigen Monat
+ * treffen), dann nach Betrag.
  */
 export function planKandidaten(d, u, ziel, ausserUmsatz = null) {
   const bisMonat = `${Math.max(Number(d.start.bisJahr) || 0, Number(u.buchungstag.slice(0, 4)) + 1)}-12`;
@@ -278,11 +280,27 @@ export function planKandidaten(d, u, ziel, ausserUmsatz = null) {
   const m = u.buchungstag.slice(0, 7);
   const betrag = Math.abs(umsatzCent(u));
   return planPosten(d.serien ?? [], d.posten ?? [], bisMonat)
-    .filter((p) => p.ziel === ziel && p.status === "geplant" && p.datum >= d.start.bankAb)
+    .filter((p) => p.ziel === ziel && p.status !== "entfaellt" && p.datum >= d.start.bankAb)
     .filter((p) => (p.nurJahr ? p.datum.slice(0, 4) === u.buchungstag.slice(0, 4) : p.monat >= monatPlus(m, -1) && p.monat <= monatPlus(m, 1)))
     .map((p) => ({ ...p, belegt: belegt.has(p.ref), abstand: p.nurJahr ? 6 : Math.abs(monatsAbstand(p.monat, m)) }))
     .sort((a, b) => (a.belegt - b.belegt) || (a.monat < m && b.monat >= m ? -1 : b.monat < m && a.monat >= m ? 1 : 0) ||
       (a.abstand - b.abstand) || (Math.abs(a.betrag - betrag) - Math.abs(b.betrag - betrag)));
+}
+/**
+ * Vorschlag aus den Kandidaten: der freie Posten mit dem nächsten Betrag, höchstens 50 % daneben (mindestens 1 €).
+ * Bei Einnahmen zählt nur das Jahr (die Provision kommt selten auf den Euro genau wie geplant). Liefert ref oder "".
+ */
+export function planVorschlag(kandidaten, betragCent, ziel) {
+  const frei = kandidaten.filter((k) => !k.belegt);
+  if (ziel === "einnahme") return frei[0]?.ref ?? "";
+  const b = Math.abs(betragCent);
+  let best = null;
+  for (const k of frei) {
+    const diff = Math.abs(k.betrag - b);
+    if (diff > Math.max(100, b * 0.5)) continue;
+    if (!best || diff < best.diff) best = { ref: k.ref, diff };
+  }
+  return best?.ref ?? "";
 }
 function monatsAbstand(a, b) {
   const [ya, ma] = a.split("-").map(Number); const [yb, mb] = b.split("-").map(Number);

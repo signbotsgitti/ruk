@@ -129,6 +129,9 @@ function kasseKarte(S) {
       </dl>
       <p class="fuss">Konto am ${datumText(vortag(S.start.bankAb))} laut Bank: ${eur(a.kontoVorAb)}. Laut Startwerten und Planung bis dahin: ${eur(a.kasseVorAb)}.
       ${a.lueckenhaft ? `<br><b class="warn">Die Bankdaten beginnen erst am ${a.ersteBuchung ? datumText(a.ersteBuchung) : "–"}; dieser Vergleich ist deshalb ungenau.</b>` : ""}</p>
+      ${Math.abs(a.startDifferenz) >= 100 ? `<button class="knopf klein" data-aktion="start-abgleichen">Kassen-Startwert an Kontostand angleichen</button>
+      <p class="fuss">Setzt die Kasse zum Start auf ${eur(S.erg.kasseStart + a.startDifferenz)} (bisher ${eur(S.erg.kasseStart)}), damit Startwerte und Planung bis zum ${datumText(vortag(S.start.bankAb))} zum Kontostand passen. Mit doppelter Nachfrage.
+      ${a.lueckenhaft ? `<b class="warn">Nur angleichen, wenn sicher ist, dass zwischen dem ${datumText(S.start.bankAb)} und der ersten Buchung keine Buchungen fehlen.</b>` : ""}</p>` : ""}
     </details>`}
   </section>`;
 }
@@ -346,10 +349,12 @@ export function einstellungen(S, version) {
 
   <section class="karte"><h2>Daten</h2>
     <div class="knopfreihe">
-      <label class="knopf klein leicht">Startdaten importieren<input type="file" accept="application/json,.json" data-aktion="import" hidden></label>
       <button class="knopf klein leicht" data-aktion="export">Sicherung herunterladen</button>
+      <label class="knopf klein leicht">Importieren oder wiederherstellen<input type="file" accept="application/json,.json" data-aktion="import" hidden></label>
     </div>
-    <p class="fuss">Die Sicherung ist unverschlüsselt (lesbares JSON). Gut aufbewahren.</p>
+    <p class="fuss">Die Sicherung enthält Startwerte, Planung, Regeln und Zuordnungen, unverschlüsselt (lesbares JSON) – gut aufbewahren.
+      Wiederherstellen ersetzt genau diese Teile durch den Stand der Sicherung; Bankbuchungen und Protokoll bleiben.
+      Startdaten (ruk-import) werden dagegen hinzugefügt.</p>
   </section>
 
   <section class="karte"><h2>Dieses Gerät</h2>
