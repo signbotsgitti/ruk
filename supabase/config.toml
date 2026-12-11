@@ -1,0 +1,6 @@
+# Nur für das Einspielen der Edge Function (supabase functions deploy). Projekt: Hausputz-/Portfolio-App.
+project_id = "ruk"
+
+# Die Function prüft selbst: das Token einer Person (x-ruk-token) oder das Geheimnis des Zeitplans (x-ruk-cron).
+[functions.ruk-abholen]
+verify_jwt = false

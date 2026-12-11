@@ -1,0 +1,14 @@
+{
+  "name": "ruk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "RuK: Ausgleich zwischen R und K – Kontoumsätze aus dem Bank-Hub zuordnen, Entnahmen ausgleichen, Provisionen planen. Verschlüsselt (GitHub Pages + Supabase).",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "dev": "node scripts/dev-server.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.11"
+  }
+}
