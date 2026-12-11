@@ -121,10 +121,43 @@ details > summary::-webkit-details-marker { display: none; }
 details.aufklapp > summary { color: var(--k); font-size: .92rem; font-weight: 500; padding: 4px 0; }
 details.aufklapp > summary::before { content: "▸ "; }
 details.aufklapp[open] > summary::before { content: "▾ "; }
-details.jahr > summary { display: flex; align-items: baseline; gap: 12px; margin: -2px 0; }
-details.jahr[open] > summary { margin-bottom: 12px; }
+/* ---------- Jahre: R und K gegenübergestellt (K gespiegelt, Summen an der Mittellinie) */
+.jahr-kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .jahr-zahl { font-size: 1.35rem; font-weight: 600; }
-.jahr-kurz { color: var(--leise); font-size: .92rem; flex: 1; }
+.jahr-kasse { color: var(--leise); font-size: .88rem; text-align: right; }
+.jahr-kasse b { color: var(--ink); font-weight: 600; }
+.jahr-verfuegbar { color: var(--leise); font-size: .85rem; margin: 2px 0 12px; }
+.jahr-verfuegbar b { color: var(--ink); }
+.rk { border: 1px solid var(--linie); border-radius: 12px; overflow: hidden; }
+.rk-kopf, .rk-summe { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: var(--bg); }
+.rk-kopf span { padding: 6px 10px; font-weight: 600; font-size: .85rem; letter-spacing: .06em; }
+.rk-kopf span:first-child { text-align: left; }
+.rk-kopf span:last-child { text-align: right; border-left: 2px solid var(--ink); }
+.rk-spalten { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--linie); }
+.rk-liste { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.rk-spalten .rk-K { border-left: 2px solid var(--ink); }
+.rk-liste li + li .rk-zeile { border-top: 1px solid var(--linie); }
+.rk-zeile { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; width: 100%; padding: 7px 8px 7px 10px; border: 0; background: none; cursor: pointer; text-align: left; font-size: .86rem; line-height: 1.3; }
+.rk-zeile:active { background: var(--flaeche); }
+.rk-K .rk-zeile { flex-direction: row-reverse; text-align: right; padding: 7px 10px 7px 8px; }
+.rk-text { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.rk-text small { color: var(--leise); font-size: .76rem; }
+.rk-betrag { font-weight: 500; white-space: nowrap; }
+.rk-plan { color: var(--leise); }
+.rk-plan .rk-betrag { font-weight: 400; }
+.rk-leer { padding: 7px 10px; color: var(--leise); font-size: .86rem; }
+.rk-K .rk-leer { text-align: right; }
+.rk-summe { border-top: 1px solid var(--ink); font-size: .92rem; }
+.rk-halb { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 8px 8px 8px 10px; min-width: 0; }
+.rk-halb-K { border-left: 2px solid var(--ink); padding: 8px 10px 8px 8px; }
+.rk-halb > span { color: var(--leise); }
+.rk-halb b { font-weight: 600; white-space: nowrap; }
+.rk-firma { margin-top: 10px; border: 1px solid var(--linie); border-radius: 12px; overflow: hidden; }
+.rk-firma-kopf { display: flex; justify-content: space-between; margin: 0; padding: 6px 10px; background: var(--bg); font-size: .85rem; color: var(--leise); }
+.rk-firma-kopf b { color: var(--ink); }
+.rk-firma .rk-liste { border-top: 1px solid var(--linie); }
+.rk-ausgleich { margin: 10px 0 2px; font-size: .92rem; }
+.warn.klein { font-size: .85rem; }
 
 /* ---------- Chips und Marken */
 .chip { display: inline-block; font-size: .74rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--flaeche); color: var(--ink); line-height: 1.5; }

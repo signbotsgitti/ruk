@@ -8,7 +8,7 @@ import { standardStart, pruefeStart, pruefeSerie, pruefePosten, pruefeRegel, pru
   startAusAbgleich, vortag, eur, eurE, esc, eingabeBetrag, datumText, monatName, zeitText, heuteBerlin } from "./lib/daten.js";
 import * as V from "./ansichten.js";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const RPC_TIMEOUT_MS = 25000;
 const NEU_LADEN_NACH_MS = 120000;
 
@@ -318,6 +318,10 @@ function blattHtml(b) {
   if (b.art === "hub") return hubHtml(b);
   if (b.art === "regel") return regelHtml(b);
   if (b.art === "einladung") return einladungHtml(b);
+  if (b.art === "gruppe") {
+    const inhalt = V.gruppenBlatt(S, b.jahr, b.ziel, b.key);
+    return `${blattKopf(esc(b.titel))}${inhalt ?? '<p class="leise">Diese Zeile gibt es nicht mehr (geändert).</p>'}`;
+  }
   return "";
 }
 
@@ -517,6 +521,7 @@ async function planStatus(ref, status) {
     await speichern([{ id, wert: neu }]);
     await protokolliere(was);
     render();
+    if (S.blatt?.art === "gruppe") renderBlatt();
   } catch (e) { meldung(fehlertext(e), true); }
 }
 
@@ -831,7 +836,16 @@ document.addEventListener("click", async (ev) => {
     case "plan-neu": return planOeffnen(null, el.dataset.ziel);
     case "plan-bearbeiten": return planOeffnen(el.dataset.id);
     case "plan-status": return planStatus(el.dataset.ref, el.dataset.status);
-    case "offen-zeigen": S.tab = "jahre"; S.offeneJahre = new Set(S.erg.offen.map((o) => o.jahr)); return render();
+    case "offen-zeigen": {
+      S.tab = "jahre"; S.offeneJahre = new Set(S.erg.offen.map((o) => o.jahr)); render();
+      const y = Math.min(...S.offeneJahre);
+      document.getElementById(`jahr-${y}`)?.scrollIntoView({ block: "start" });
+      return;
+    }
+    case "gruppe": {
+      const titel = `${el.querySelector(".rk-text > span")?.textContent ?? ""}`;
+      return blattOeffnen({ art: "gruppe", jahr: Number(el.dataset.jahr), ziel: el.dataset.ziel, key: el.dataset.key, titel });
+    }
     case "start-bearbeiten": return startOeffnen();
     case "start-abgleichen": return startAbgleichen();
     case "hub-bearbeiten": return blattOeffnen({ art: "hub", code: "", endung: S.konfig.konto_endung, fehler: null });
@@ -888,7 +902,7 @@ document.addEventListener("input", (ev) => {
 // Auf- und Zuklappen der Jahre merken, damit es ein Neuaufbau nicht zurücksetzt
 document.addEventListener("toggle", (ev) => {
   if (!ev.target.matches?.("details[data-jahr]")) return;
-  S.offeneJahre = new Set([...document.querySelectorAll("details[data-jahr][open]")].map((d) => Number(d.dataset.jahr)));
+  S.offeneJahre = new Set([...document.querySelectorAll("details[data-jahr][open]")].map((d) => Number(d.dataset.jahr)));   // „Alle Posten“ je Jahr
 }, true);
 document.addEventListener("change", (ev) => {
   const t = ev.target;

@@ -235,59 +235,143 @@ function planZeile(id, bez, rhythmus, betrag, status) {
 
 // ---------------------------------------------------------------- Jahre
 
+const IST = new Set(["historisch", "manuell", "bank"]);
+
+function planNachRef(S, ref) {
+  const [t, id] = String(ref).split(":");
+  return (t === "s" ? S.serien : S.posten).find((y) => y.id === id) ?? null;
+}
+/** Bezeichnung für die Gruppe: bei verknüpften Bankbuchungen die des Plan-Postens (so stehen sie neben dem Plan). */
+function gruppenBez(S, x) {
+  if (x.art === "bank") {
+    const ref = S.zuordnungen[x.umsatzId]?.plan?.[0];
+    const p = ref ? planNachRef(S, ref) : null;
+    if (p?.bez) return p.bez;
+  }
+  return x.bez || "ohne Bezeichnung";
+}
+
+/**
+ * Posten eines Jahres für ein Ziel, zusammengefasst nach Bezeichnung (wie eine Zeile der Excel).
+ * [{ key, bez, eintraege, summe, anzahl, geplant (Anzahl noch geplanter Posten), gleich (Einzelbetrag, wenn alle
+ *    gleich), erstes }]
+ */
+export function gruppen(S, jahr, ziel) {
+  const map = new Map();
+  for (const x of S.erg.eintraege) {
+    if (x.jahr !== jahr || x.ziel !== ziel) continue;
+    const bez = gruppenBez(S, x);
+    const key = bez.toLocaleLowerCase("de-DE").replace(/\s+/g, " ").trim();
+    let g = map.get(key);
+    if (!g) { g = { key, bez, eintraege: [], summe: 0, geplant: 0, erstes: x.datum }; map.set(key, g); }
+    g.eintraege.push(x); g.summe += x.wert;
+    if (!IST.has(x.art)) g.geplant++;
+    if (x.datum < g.erstes) g.erstes = x.datum;
+  }
+  const liste = [...map.values()];
+  for (const g of liste) {
+    g.anzahl = g.eintraege.length;
+    g.gleich = g.eintraege.every((x) => x.wert === g.eintraege[0].wert) ? g.eintraege[0].wert : null;
+  }
+  return liste.sort((a, b) => (a.erstes < b.erstes ? -1 : a.erstes > b.erstes ? 1 : 0));
+}
+
+const zahl0 = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
+const zahl2 = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Betrag ohne €-Zeichen (in der Gegenüberstellung), Minus als echtes Minuszeichen. */
+const zahl = (c) => (c % 100 === 0 ? zahl0 : zahl2).format(c / 100).replace("-", "−");
+function gruppenUnter(g) {
+  const teile = [];
+  if (g.anzahl > 1) teile.push(g.gleich !== null ? `${g.anzahl} × ${zahl(g.gleich)}` : `${g.anzahl} Posten`);
+  else if (!g.eintraege[0].nurJahr && g.eintraege[0].art === "bank") teile.push(datumKurz(g.eintraege[0].datum));
+  let t = teile.join(" · ");
+  if (g.geplant) t += g.geplant === g.anzahl ? `${t ? " · " : ""}geplant` : ` (${g.geplant} geplant)`;
+  return t;
+}
+function rkZeile(g, jahr, ziel) {
+  const unter = gruppenUnter(g);
+  return `<li><button class="rk-zeile${g.geplant === g.anzahl ? " rk-plan" : ""}" data-aktion="gruppe" data-jahr="${jahr}" data-ziel="${ziel}" data-key="${esc(g.key)}">
+    <span class="rk-text"><span>${esc(g.bez)}</span>${unter ? `<small>${esc(unter)}</small>` : ""}</span>
+    <span class="rk-betrag">${zahl(Math.round(g.summe / 100) * 100)}</span></button></li>`;
+}
+const ausgleichText = (d) => { const r = rueckstand(d); return r.wer ? `<b class="farbe-${r.wer}">${r.wer}</b> hat ${eur(r.betrag, false)} gut` : "ausgeglichen"; };
+
 export function jahre(S) {
   const e = S.erg;
-  const heuteJahr = Number(S.heute.slice(0, 4));
-  return e.jahre.map((j) => {
-    const r = rueckstand(j.dEnde);
-    const offen = S.offeneJahre ? S.offeneJahre.has(j.jahr) : j.jahr === heuteJahr;
+  return e.jahre.map((j, i) => {
+    const gR = gruppen(S, j.jahr, "R"), gK = gruppen(S, j.jahr, "K"), gF = gruppen(S, j.jahr, "firma");
     const eintraege = e.eintraege.filter((x) => x.jahr === j.jahr);
     const offenePosten = e.offen.filter((x) => x.jahr === j.jahr);
     const entf = e.entfallen.filter((x) => x.jahr === j.jahr);
-    return `<details class="karte jahr"${offen ? " open" : ""} data-jahr="${j.jahr}">
-      <summary><span class="jahr-zahl">${j.jahr}</span>
-        <span class="jahr-kurz">${r.wer ? `<b class="farbe-${r.wer}">${r.wer}</b> +${eur(r.betrag, false)}` : "ausgeglichen"} · Kasse ${eur(j.kasseEnde, false)}</span>
-        ${j.warnungen.length ? icon("warn", "warn") : ""}</summary>
-      <dl class="werte">
-        <div><dt>Kasse am Jahresanfang</dt><dd>${eur(j.kasseAnfang)}</dd></div>
-        <div><dt>Einnahmen</dt><dd${j.einnahmen ? ' class="pos"' : ""}>${j.einnahmen ? "+ " : ""}${eur(j.einnahmen)}</dd></div>
-        <div><dt>Gemeinsame Kosten</dt><dd>${minus(j.kosten)}</dd></div>
-        <div><dt><span class="farbe-R">Entnahmen R</span></dt><dd>${minus(j.entR)}</dd></div>
-        <div><dt><span class="farbe-K">Entnahmen K</span></dt><dd>${minus(j.entK)}</dd></div>
-        <div class="summe"><dt>Kasse am Jahresende</dt><dd>${eur(j.kasseEnde)}</dd></div>
-        <div><dt>Ausgleich am Jahresende</dt><dd>${r.wer ? `<b class="farbe-${r.wer}">${r.wer}</b> hat ${eur(r.betrag)} gut` : "ausgeglichen"}</dd></div>
-        <div><dt>Nicht verbraucht</dt><dd>${eur(j.ueberschuss)}</dd></div>
-      </dl>
+    const verfuegbar = j.kasseAnfang + j.einnahmen;
+    const postenOffen = S.offeneJahre?.has(j.jahr);
+    return `<section class="karte jahr" id="jahr-${j.jahr}">
+      <div class="jahr-kopf"><span class="jahr-zahl">${j.jahr}</span>
+        <span class="jahr-kasse">Kasse am Ende <b>${eur(j.kasseEnde, false)}</b>${j.warnungen.length ? ` ${icon("warn", "warn")}` : ""}</span></div>
+      <p class="jahr-verfuegbar">${i === 0 ? "Startwert" : "Übertrag"} ${eur(j.kasseAnfang, false)} + Einnahmen ${eur(j.einnahmen, false)} = <b>${eur(verfuegbar, false)}</b> verfügbar</p>
+
+      <div class="rk">
+        <div class="rk-kopf"><span class="farbe-R">R</span><span class="farbe-K">K</span></div>
+        <div class="rk-spalten">
+          <ul class="rk-liste rk-R">${gR.map((g) => rkZeile(g, j.jahr, "R")).join("") || '<li class="rk-leer">—</li>'}</ul>
+          <ul class="rk-liste rk-K">${gK.map((g) => rkZeile(g, j.jahr, "K")).join("") || '<li class="rk-leer">—</li>'}</ul>
+        </div>
+        <div class="rk-summe"><span class="rk-halb"><span>Summe</span><b class="farbe-R">${eur(j.entR, false)}</b></span><span class="rk-halb rk-halb-K"><b class="farbe-K">${eur(j.entK, false)}</b><span>Summe</span></span></div>
+      </div>
+      ${gF.length ? `<div class="rk-firma"><p class="rk-firma-kopf">Gemeinsame Kosten <b>${eur(j.kosten, false)}</b></p>
+        <ul class="rk-liste">${gF.map((g) => rkZeile(g, j.jahr, "firma")).join("")}</ul></div>` : ""}
+      <p class="rk-ausgleich">${i === 0 && !j.dAnfang ? "" : `Vorjahr: ${ausgleichText(j.dAnfang)} → `}Ende ${j.jahr}: ${ausgleichText(j.dEnde)}</p>
       ${j.warnungen.map((w) => `<p class="warn">${icon("warn")} ${esc(w.text)}${w.art === "ausgleich" ? `: es fehlen ${eur(w.betrag, false)}` : ""}</p>`).join("")}
-      ${j.einnahmen ? `<details class="aufklapp"><summary>Gewinn (grob, kein Steuerrat)</summary>
+      ${offenePosten.length ? `<p class="warn klein">${icon("warn")} ${offenePosten.length} geplante${offenePosten.length === 1 ? "r Posten" : " Posten"} nicht im Konto gefunden (unten unter „Alle Posten“)</p>` : ""}
+
+      <details class="aufklapp"><summary>Kasse, Verteilung und Gewinn</summary>
         <dl class="werte klein">
-          <div><dt>Einnahmen</dt><dd>${eur(j.einnahmen)}</dd></div>
+          <div><dt>Kasse am Jahresanfang</dt><dd>${eur(j.kasseAnfang)}</dd></div>
+          <div><dt>Einnahmen</dt><dd${j.einnahmen ? ' class="pos"' : ""}>${j.einnahmen ? "+ " : ""}${eur(j.einnahmen)}</dd></div>
+          <div><dt>Gemeinsame Kosten</dt><dd>${minus(j.kosten)}</dd></div>
+          <div><dt><span class="farbe-R">Entnahmen R</span></dt><dd>${minus(j.entR)}</dd></div>
+          <div><dt><span class="farbe-K">Entnahmen K</span></dt><dd>${minus(j.entK)}</dd></div>
+          <div class="summe"><dt>Kasse am Jahresende</dt><dd>${eur(j.kasseEnde)}</dd></div>
+          <div><dt>Nicht verbraucht</dt><dd>${eur(j.ueberschuss)}</dd></div>
+          ${j.budget > 0 ? `<div><dt>Anteil R / K</dt><dd>${eur(j.sollR, false)} / ${eur(j.sollK, false)}</dd></div>
+          <div><dt>Noch frei R / K</dt><dd>${eur(j.freiR, false)} / ${eur(j.freiK, false)}</dd></div>` : ""}
+        </dl>
+        ${j.einnahmen ? `<dl class="werte klein">
           <div><dt>Mindert den Gewinn (markiert)</dt><dd>${minus(j.gewinnmindernd)}</dd></div>
-          <div class="summe"><dt>Bleibt als Gewinn</dt><dd>${eur(j.gewinnRest)}</dd></div>
+          <div class="summe"><dt>Bleibt als Gewinn (grob)</dt><dd>${eur(j.gewinnRest)}</dd></div>
           <div><dt>Noch nicht markiert</dt><dd>${eur(j.unklar)}</dd></div>
         </dl>
-        <p class="fuss">Nur so gut wie die Markierung „mindert Gewinn“ je Posten. Käufe von Werten (z. B. Firmenkauf, Uhren) mindern den Gewinn meist nicht sofort. Bitte mit dem Steuerberater klären.</p>
-      </details>` : ""}
-      <details class="aufklapp"><summary>Alle Posten (${eintraege.length}${offenePosten.length ? `, ${offenePosten.length} offen` : ""})</summary>
+        <p class="fuss">Gewinn nur so gut wie die Markierung „mindert Gewinn“ je Posten. Käufe von Werten (z. B. Firmenkauf, Uhren) mindern den Gewinn meist nicht sofort. Kein Steuerrat.</p>` : ""}
+      </details>
+      <details class="aufklapp" data-jahr="${j.jahr}"${postenOffen ? " open" : ""}><summary>Alle Posten (${eintraege.length}${offenePosten.length ? `, ${offenePosten.length} offen` : ""})</summary>
         <ul class="postenliste">
           ${offenePosten.map((x) => postenZeile(x, "offen")).join("")}
           ${eintraege.map((x) => postenZeile(x, x.art)).join("")}
           ${entf.map((x) => postenZeile(x, "entfaellt")).join("")}
         </ul>
       </details>
-    </details>`;
+    </section>`;
   }).join("");
 }
 
-function postenZeile(x, a) {
+/** Inhalt des Blatts „Gruppe“: die einzelnen Posten einer Zeile der Gegenüberstellung. */
+export function gruppenBlatt(S, jahr, ziel, key) {
+  const g = gruppen(S, jahr, ziel).find((x) => x.key === key);
+  if (!g) return null;
+  return `<p class="leise">${chip(ziel)} ${jahr} · ${g.anzahl} Posten${g.geplant ? `, davon ${g.geplant} geplant` : ""} · zusammen <b>${eur(g.summe)}</b></p>
+    <ul class="postenliste">${[...g.eintraege].sort((a, b) => (a.datum < b.datum ? -1 : 1)).map((x) => postenZeile(x, x.art)).join("")}</ul>`;
+}
+
+export function postenZeile(x, a) {
   const aktion = x.ref && ["plan", "offen", "manuell", "entfaellt", "rest"].includes(a)
     ? `<span class="aktionen">
         ${a === "plan" || a === "offen" || a === "rest" ? `<button class="mini" data-aktion="plan-status" data-ref="${esc(x.ref)}" data-status="erledigt">erledigt</button><button class="mini" data-aktion="plan-status" data-ref="${esc(x.ref)}" data-status="entfaellt">entfällt</button>` : ""}
         ${a === "manuell" || a === "entfaellt" ? `<button class="mini" data-aktion="plan-status" data-ref="${esc(x.ref)}" data-status="geplant">zurücksetzen</button>` : ""}
       </span>` : "";
   const label = a === "offen" ? '<span class="art art-offen">nicht im Konto</span>' : a === "entfaellt" ? '<span class="art art-entfaellt">entfällt</span>' : art(a);
+  const buchung = x.umsatzId ? `<span class="aktionen"><button class="mini" data-aktion="zuordnen" data-id="${esc(x.umsatzId)}">Buchung öffnen</button></span>` : "";
   return `<li class="${a === "entfaellt" ? "durch" : ""}"><span class="p-tag">${x.nurJahr ? "—" : datumKurz(x.datum)}</span>
-    <span class="b-text"><b>${esc(x.bez)}</b><small>${chip(x.ziel)} ${label}${x.mindertGewinn === true ? ' <span class="art">mindert Gewinn</span>' : ""}</small>${aktion}</span>
+    <span class="b-text"><b>${esc(x.bez)}</b><small>${chip(x.ziel)} ${label}${x.mindertGewinn === true ? ' <span class="art">mindert Gewinn</span>' : ""}</small>${aktion}${buchung}</span>
     <span class="b-betrag">${eur(x.wert)}</span></li>`;
 }
 
